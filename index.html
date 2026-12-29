@@ -1,0 +1,22 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Blink</title>
+<meta name="claude:search" content="Blink is a one-tap timing game, made as an HTML5 playable ad. A hanging lamp with an eye blinks and the room goes dark; the player taps at the moment a hidden ball crosses the target strip, or taps where the ball was. Five short rounds end with a reaction score. An illustrated toy room with a moonlit window and a black cat.">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<meta name="ad.size" content="width=320,height=480">
+<style>
+html,body{margin:0;height:100%;overflow:hidden;background:#1b1420;touch-action:none;-webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent}
+#game{position:fixed;inset:0}
+canvas{display:block}
+#cta{position:fixed;display:none;opacity:0;cursor:pointer}
+#cta:focus-visible{opacity:1;outline:4px solid #fff;border-radius:99px}
+</style>
+</head>
+<body>
+<div id="game" role="application" aria-label="Blink, a one-tap timing game. Press space or tap."></div>
+<a id="cta" target="_blank" rel="noopener">See the code</a>
+<script type="module" src="/src/main.ts"></script>
+</body>
+</html>
