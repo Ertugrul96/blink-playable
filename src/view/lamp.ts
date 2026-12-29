@@ -1,4 +1,5 @@
 import { Container, Graphics } from 'pixi.js';
+import { Spring } from '../core/spring';
 import { light, sprite, texture, type ArtName } from './art';
 
 const EYE_Y = 44;
@@ -13,6 +14,8 @@ export class Lamp extends Container {
   /** The shut lid. It glows above the night. */
   readonly lid = new Graphics();
 
+  /** The lamp hangs on a cable, so hits make it swing. */
+  readonly swing = new Spring(38, 2.2);
   private cone = light('beam', 0xffc878, 0.34, this.beam);
   private halo = light('glow', 0xffb860, 0.55, this.beam);
   private bulb = new Container();
@@ -54,7 +57,7 @@ export class Lamp extends Container {
 
   update(deltaMS: number, target: { x: number; y: number }, darkness: number): void {
     this.clock += deltaMS;
-    this.rotation = Math.sin(this.clock / 900) * 0.026;
+    this.rotation = Math.sin(this.clock / 900) * 0.026 + this.swing.update(deltaMS / 1000);
     const dx = target.x - this.x;
     const dy = target.y - this.y;
     const far = Math.hypot(dx, dy) || 1;

@@ -11,7 +11,7 @@ PPU=1.5; COS=math.cos(math.radians(12))
 S={'lamp':(300,0,.55),'eyeball':(120,0,0),'iris':(64,0,0),'plank':(960,0,-.08),'leg':(60,0,-.66),'post':(30,0,.7),'pane':(120,0,.62),'pane_red':(120,0,.62),
  'houseXS':(280,0,1.18),'houseS':(375,0,1.18),'houseL':(510,0,1.18),'ribbon':(104,0,1.62),'flag':(90,.28,.55),'boost':(160,0,-.2),'slow':(160,0,-.2),'bumper':(90,.05,.4),
  'arena':(740,0,0),'cat':(210,0,.86),'tail':(150,-.45,.5),'cateye':(36,0,0),'toys':(270,.2,.55),'window':(260,0,-.05),'window_night':(260,0,-.05),'owl':(190,0,-.04),
- 'btn_red':(400,0,-.03),'btn_cream':(400,0,-.03),'star':(90,0,0),'sign':(250,0,0)}
+ 'btn_red':(400,0,-.03),'btn_cream':(400,0,-.03),'star':(90,0,0),'cup':(170,0,.52),'portal_in':(90,0,0),'portal_out':(90,0,0),'sign':(250,0,0)}
 for i in range(6): S[f'lid{i}']=(130,0,0)
 for i in range(36): S[f'marble{i:02d}']=(80,0,0)
 for k in ('sound','mute','map','close','next'): S['icon_'+k]=(96,0,0)

@@ -1,4 +1,5 @@
 import { Container, Graphics } from 'pixi.js';
+import { Spring } from '../core/spring';
 import { light, sprite } from './art';
 import { foreground } from './room';
 import type { Layout } from './stage';
@@ -14,6 +15,9 @@ export class Cat extends Container {
   private tail = sprite('tail', this);
   private pairs: { open: Container; pupil: Graphics }[] = [];
   private glow = light('glow', 0xc8ff4a, 0, this.eyes);
+  /** Hops for joy, ducks at a miss. */
+  readonly mood = new Spring(260, 9);
+  private base = 1;
   private clock = 0;
   private look = { x: 0, y: 0 };
 
@@ -40,10 +44,13 @@ export class Cat extends Container {
       part.position.set(layout.w - margin, y);
       part.scale.set(scale);
     }
+    this.base = scale;
   }
 
   update(deltaMS: number, target: { x: number; y: number }, darkness: number): void {
     this.clock += deltaMS;
+    const mood = Math.max(-0.3, Math.min(0.3, this.mood.update(deltaMS / 1000)));
+    for (const part of [this, this.eyes]) part.scale.set(this.base * (1 - mood * 0.6), this.base * (1 + mood));
     this.tail.rotation = Math.sin(this.clock / 620) * 0.1;
     const dx = target.x - this.x;
     const dy = target.y - (this.y + EYE.y * this.scale.y);

@@ -2,7 +2,7 @@
 import 'pixi.js/unsafe-eval';
 import fontUrl from '@fontsource/bowlby-one/files/bowlby-one-latin-400-normal.woff2?inline';
 import { whenViewable } from './ad/sdk';
-import { LEVELS } from './config';
+import { LEVELS } from './logic/levels';
 import { Game } from './game/game';
 import { loadArt } from './view/art';
 import { Stage } from './view/stage';
@@ -23,7 +23,7 @@ async function boot(): Promise<void> {
   const level = Number(hash.get('level'));
   await new Game(stage, {
     mode: import.meta.env.VITE_AD || hash.has('ad') ? 'ad' : 'full',
-    startLevel: level >= 1 && level <= LEVELS ? Math.floor(level) - 1 : undefined,
+    startLevel: level >= 1 && level <= LEVELS.length ? Math.floor(level) - 1 : undefined,
     autoplay: hash.has('autoplay'),
     calm,
     link,

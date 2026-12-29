@@ -43,7 +43,10 @@ export class Stage {
 
   private root = new Container();
   private night = new Graphics();
+  /** 1 is real time. A hit slows it for a moment. */
+  speed = 1;
   private shakePower = 0;
+  private punch = 0;
   private listeners: (() => void)[] = [];
 
   constructor(private readonly calm: boolean) {}
@@ -83,6 +86,11 @@ export class Stage {
     if (!this.calm) this.shakePower = power;
   }
 
+  /** A short push towards the action. */
+  zoom(power: number): void {
+    if (!this.calm) this.punch = power;
+  }
+
   private resize(): void {
     const { width, height } = this.app.screen;
     this.layout = computeLayout(width, height);
@@ -98,6 +106,10 @@ export class Stage {
     this.shakePower *= Math.exp(-deltaMS / 90);
     const power = this.shakePower > 0.3 ? this.shakePower : 0;
     const now = performance.now();
-    this.root.position.set(Math.sin(now / 17) * power, Math.cos(now / 13) * power);
+    this.punch *= Math.exp(-deltaMS / 140);
+    const { width, height } = this.app.screen;
+    const scale = (width / this.layout.w) * (1 + this.punch);
+    this.root.scale.set(scale);
+    this.root.position.set((width - this.layout.w * scale) / 2 + Math.sin(now / 17) * power, (height - this.layout.h * scale) / 2 + Math.cos(now / 13) * power);
   }
 }

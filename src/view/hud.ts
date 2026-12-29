@@ -26,7 +26,7 @@ export function engraved(size: number, fill: number = PALETTE.cream): Text {
 export class IconButton extends Container {
   readonly face: Sprite;
 
-  constructor(name: 'icon_sound' | 'icon_map' | 'icon_close' | 'icon_next', onPress: () => void) {
+  constructor(name: 'icon_sound' | 'icon_map' | 'icon_close', onPress: () => void) {
     super();
     const shade = sprite('shadow', this);
     shade.tint = 0x1c0810;

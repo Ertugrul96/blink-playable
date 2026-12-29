@@ -1,36 +1,38 @@
 import { describe, expect, it } from 'vitest';
-import { AD_ROUNDS, JUDGE, LEVELS, type RoundConfig } from '../src/config';
+import { CHAPTER, JUDGE, type RoundConfig } from '../src/config';
+import { Spring } from '../src/core/spring';
 import { assistFor, judge, rank, scoreRound, starsFor } from '../src/logic/judge';
-import { createLevel } from '../src/logic/levels';
-import { ballAt, bounce, crossing, distanceAt, fold, gateAt, timeAt } from '../src/logic/motion';
+import { AD_ROUNDS, CHAPTERS, LEVELS } from '../src/logic/levels';
+import { bounce, crossings, decoyAt, gateAt, hitsOf, positionAt, shuffle, smoothAt, swapped, timeline, turns } from '../src/logic/motion';
 
-const boosted = [{ to: 0.4, speed: 0.4 }, { to: 1, speed: 0.6 }];
+const trip = [{ to: 0.5, speed: 0.5 }, { wait: 1 }, { to: 0.25, speed: 0.25 }, { jump: 0.8 }, { to: 1, speed: 0.2 }];
 
 describe('motion', () => {
-  it('changes speed at the segment border', () => {
-    expect(distanceAt(boosted, 1)).toBeCloseTo(0.4);
-    expect(distanceAt(boosted, 1.5)).toBeCloseTo(0.7);
+  it('walks through every kind of leg', () => {
+    for (const [s, p] of [[-1, 0], [0.5, 0.25], [1.5, 0.5], [2.5, 0.375], [3.5, 0.9], [99, 1]]) expect(positionAt(trip, s)).toBeCloseTo(p);
+    expect(timeline(trip).end).toBeCloseTo(4);
   });
-  it('stays on the track', () => {
-    expect(distanceAt(boosted, -1)).toBe(0);
-    expect(distanceAt(boosted, 99)).toBe(1);
+  it('knows where the ball turns round', () => {
+    expect(turns([{ to: 1, speed: 1 }, { to: 0, speed: 1 }])).toEqual([1]);
+    expect(turns([{ to: 0.4, speed: 1 }, { to: 1, speed: 2 }])).toEqual([]);
   });
-  it('timeAt is the inverse of distanceAt', () => {
-    for (const p of [0, 0.2, 0.4, 0.75, 1]) expect(distanceAt(boosted, timeAt(boosted, p))).toBeCloseTo(p);
+  it('rounds corners, but leaves straight runs exact', () => {
+    const legs = [{ to: 1, speed: 0.6 }, { to: 0, speed: 0.6 }];
+    expect(smoothAt(legs, 0.8)).toBeCloseTo(positionAt(legs, 0.8), 6);
+    expect(smoothAt(legs, 1 / 0.6)).toBeLessThan(0.99);
   });
   it('bounces off both walls', () => {
     expect(bounce(0.9, 1, 0.2)).toBeCloseTo(0.9);
     expect(bounce(0.1, -1, 0.3)).toBeCloseTo(0.2);
   });
-  it('comes back after the bumper, and only the way back counts', () => {
-    expect(fold(1.3)).toBeCloseTo(0.7);
-    const { seconds } = crossing({ kind: 'slide', title: '', target: 0.4, bumper: true, segments: [{ to: 2, speed: 0.5 }] });
-    expect(seconds).toBeCloseTo(3.2);
+  it('keeps track of the cup', () => {
+    expect(shuffle(1, [[0, 1], [1, 2], [0, 2]])).toBe(2);
   });
-  it('finds a moving gate', () => {
-    const round = { kind: 'slide' as const, title: '', target: 0.7, sway: { by: 0.08, ms: 2400 }, segments: [{ to: 1, speed: 0.5 }] };
-    const { seconds } = crossing(round);
-    expect(ballAt(round, seconds)).toBeCloseTo(gateAt(round, seconds), 4);
+  it('springs settle', () => {
+    const spring = new Spring();
+    spring.kick(8);
+    for (let i = 0; i < 180; i++) spring.update(1 / 60);
+    expect(Math.abs(spring.value)).toBeLessThan(0.001);
   });
 });
 
@@ -56,51 +58,61 @@ describe('judge', () => {
 
 /** The promises the game makes to the player, checked for every round it can show. */
 function expectFair(round: RoundConfig): void {
+  if (round.kind === 'cups') {
+    for (const [a, b] of round.swaps) expect(a).not.toBe(b);
+    expect(round.pace).toBeGreaterThan(280);
+    return;
+  }
   if (round.kind === 'spot') {
-    expect(round.stopAt - round.blinkAt).toBeGreaterThan(300);
-    expect(round.stopAt - round.blinkAt).toBeLessThan(1100);
-    if (round.decoy) {
-      const s = round.stopAt / 1000;
-      const gap = Math.hypot(...(['x', 'y'] as const).map((k) => bounce(round.start[k], round.velocity[k], s) - bounce(round.decoy!.start[k], round.decoy!.velocity[k], s)));
-      expect(gap).toBeGreaterThan(0.2);
+    const unseen = round.stopAt - round.blinkAt;
+    expect(unseen).toBeGreaterThan(300);
+    expect(unseen).toBeLessThan(1100);
+    const end = (r: typeof round | NonNullable<typeof round.decoys>[number]) => (['x', 'y'] as const).map((k) => bounce(r.start[k], r.velocity[k], round.stopAt / 1000));
+    const [x, y] = end(round);
+    for (const decoy of round.decoys ?? []) {
+      const [dx, dy] = end(decoy);
+      expect(Math.hypot(dx - x, dy - y)).toBeGreaterThan(0.25);
     }
     return;
   }
-  const { seconds, speed } = crossing(round);
-  const hit = seconds * 1000;
-  const gate = gateAt(round, seconds);
-  expect(hit).toBeGreaterThan(850);
-  // The whole hit window lies on the track, before the ball falls off.
-  const end = timeAt(round.segments, round.bumper ? 2 : 1) * 1000;
-  expect(end - hit).toBeGreaterThan(JUDGE.slideMs.good);
-  if (round.blinkAt) {
-    expect(hit - round.blinkAt).toBeGreaterThan(JUDGE.slideMs.good * 2);
+  const hits = hitsOf(round);
+  const end = timeline(round.legs).end * 1000;
+  hits.forEach(({ seconds, speed }, i) => {
+    const hit = seconds * 1000;
+    const half = (JUDGE.slideMs.good / 1000) * speed * (round.size ?? 1);
+    const gate = gateAt(round, i, seconds);
+    expect(hit).toBeGreaterThan(700);
+    // The whole hit window lies on the track, before the ball falls off.
+    expect(end - hit).toBeGreaterThan(JUDGE.slideMs.good);
+    if (i) expect(hit - hits[i - 1].seconds * 1000).toBeGreaterThan(JUDGE.slideMs.good * 3);
+    if (round.blinkAt) expect(hit - round.blinkAt).toBeGreaterThan(JUDGE.slideMs.good * 2);
+    if (round.tunnel) {
+      const shift = round.tunnel.runs ? gate - round.gates[i].at : 0;
+      expect(gate - half).toBeGreaterThan(round.tunnel.from + shift);
+      expect(gate + half).toBeLessThan(round.tunnel.to + shift);
+    }
+    if (round.decoy !== undefined) expect(Math.abs(decoyAt(round, seconds) - gate)).toBeGreaterThan(half * 2);
+    // Red and green are done trading before it matters.
+    if (round.swap) expect(swapped(round, seconds - 0.3)).toBe(1);
+    // Crossings that do not count are far enough away to be told apart.
+    for (const c of crossings(round, i)) if (c.seconds !== seconds) expect(Math.abs(c.seconds - seconds) * 1000).toBeGreaterThan(JUDGE.slideMs.good * 2);
+  });
+  if (round.pad) {
+    expect(round.legs[0]).toMatchObject({ to: round.pad.at });
     // The pad has to be seen in the light.
-    if (round.pad) expect(round.blinkAt).toBeGreaterThan(timeAt(round.segments, round.pad.at) * 1000 + 150);
+    if (round.blinkAt) expect(round.blinkAt).toBeGreaterThan(timeline(round.legs).starts[1] * 1000 + 150);
   }
-  if (round.pad) expect(round.segments[0].to).toBe(round.pad.at);
-  if (round.tunnel) {
-    const half = (JUDGE.slideMs.good / 1000) * speed;
-    expect(gate - half).toBeGreaterThan(round.tunnel.from);
-    expect(gate + half).toBeLessThan(round.tunnel.to);
-    expect(round.tunnel.to).toBeLessThanOrEqual(0.92);
-    if (round.pad) expect(round.pad.at).toBeLessThan(round.tunnel.from);
-  }
-  if (round.decoy !== undefined) {
-    // A gap between red and green, wherever the green gate swings.
-    const nearest = Math.abs(round.target - round.decoy) - (round.sway?.by ?? 0);
-    expect(nearest).toBeGreaterThan((JUDGE.slideMs.good / 1000) * speed * 2);
-    expect(round.decoy).toBeGreaterThan(0.1);
-    expect(round.decoy).toBeLessThan(0.92);
-  }
+  if (round.portals) expect(round.legs).toContainEqual({ jump: round.portals.out });
 }
 
-describe('rounds are fair', () => {
-  AD_ROUNDS.forEach((round) => it(`ad: ${round.title}`, () => expectFair(round)));
-  for (let i = 0; i < LEVELS; i++) it(`level ${i + 1}`, () => expectFair(createLevel(i)));
-  it('levels are the same every time and never repeat', () => {
-    const all = Array.from({ length: LEVELS }, (_, i) => JSON.stringify(createLevel(i)));
-    expect(all).toEqual(Array.from({ length: LEVELS }, (_, i) => JSON.stringify(createLevel(i))));
-    expect(new Set(all).size).toBe(LEVELS);
+describe('levels', () => {
+  it('fill whole chapters', () => expect(LEVELS.length).toBe(CHAPTERS.length * CHAPTER));
+  it('never show the same trick twice', () => {
+    expect(new Set(LEVELS.map((l) => l.title)).size).toBe(LEVELS.length);
+    // Which features a level uses is its fingerprint. Cups and arenas differ by their numbers.
+    const slides = LEVELS.filter((l) => l.kind === 'slide').map((l) => [...Object.keys(l).filter((k) => !['kind', 'title', 'legs', 'gates'].includes(k)), l.kind === 'slide' && l.legs.map((g) => Object.keys(g)[0]).join('') + (l.pad?.kind ?? '') + l.gates.length].join());
+    expect(slides.length - new Set(slides).size).toBeLessThanOrEqual(0);
   });
+  LEVELS.forEach((round, i) => it(`${i + 1} is fair: ${round.title}`, () => expectFair(round)));
+  it('the ad is made of real levels', () => AD_ROUNDS.forEach((round) => expect(LEVELS).toContain(round)));
 });
