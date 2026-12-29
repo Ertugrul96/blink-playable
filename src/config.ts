@@ -14,7 +14,7 @@ export const CTA_URL = 'https://github.com/Ertugrul96/blink-playable';
  * What a ball does, step by step. Positions are fractions of the track and speeds are tracks per second.
  * `to` may lie behind the ball, so turning round needs no special case.
  */
-export type Leg = { to: number; speed: number } | { wait: number } | { jump: number };
+export type Leg = { to: number; speed: number; /** Speed at the end of the leg. The ball picks up evenly. */ end?: number } | { wait: number } | { jump: number };
 
 interface RoundBase {
   title: string;

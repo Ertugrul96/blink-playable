@@ -220,9 +220,6 @@ def cup():
     studio((0,0,.5),1.05); light('AREA',(-2,-5,2.4),(0,0,.5),120,2,'fff0d6'); camera(0,.52,170,170,2); shot('cup')
 def portal(c,name):
     P=palette(); torus(0,0,0,.42,.085,P['brass'],(math.pi/2,0,0),(.62,1,1.3)); torus(0,-.03,0,.35,.05,mat('pg',c,.3,emit=1.5),(math.pi/2,0,0),(.62,1,1.3))
-    o=cyl(0,.03,0,.36,.02,mat('pv','1a0f38',.5),(math.pi/2,0,0),0); o.scale=(.62,1.3,1)
-    for k in range(3):
-        a=[(.33*(1-t/26)*math.cos(t*.42+k*2.1)*.62,-.02,.33*(1-t/26)*math.sin(t*.42+k*2.1)*1.3,1-t/30) for t in range(0,25,3)]; tube(a,.022,mat('ps',c,.4,emit=2.4))
     studio((0,0,0),1); light('AREA',(-1,-4,2),(0,0,0),50,1.5,'ffffff'); camera(0,0,90,150,2); shot(name)
 
 S=dict(cup=cup,portalA=lambda:portal('9b6bff','portal_in'),portalB=lambda:portal('ffb02e','portal_out'),sign=sign,lamp=lamp,eyeball=eyeball,iris=iris,plank=plank,leg=leg,post=post,pane=pane,paneR=lambda:pane('ff4a3a','pane_red'),houseS=lambda:house(2.95,'houseS'),houseXS=lambda:house(2.0,'houseXS'),houseL=lambda:house(4.3,'houseL'),ribbon=ribbon,flag=flag,boost=lambda:pad('red','boost'),slow=lambda:pad('purple','slow',True),bumper=bumper,arena=arena,cat=cat,tail=tail,cateye=cateye,toys=toys,window=lambda:window(0),night=lambda:window(1),owl=owl,btnR=lambda:button('red','btn_red'),btnC=lambda:button('cream','btn_cream'),star=star)

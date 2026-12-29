@@ -12,6 +12,12 @@ describe('motion', () => {
     for (const [s, p] of [[-1, 0], [0.5, 0.25], [1.5, 0.5], [2.5, 0.375], [3.5, 0.9], [99, 1]]) expect(positionAt(trip, s)).toBeCloseTo(p);
     expect(timeline(trip).end).toBeCloseTo(4);
   });
+  it('picks up speed evenly', () => {
+    const legs = [{ to: 1, speed: 0.2, end: 0.8 }];
+    expect(timeline(legs).end).toBeCloseTo(2);
+    expect(positionAt(legs, 1)).toBeCloseTo(0.35);
+    expect(positionAt(legs, 2)).toBeCloseTo(1);
+  });
   it('knows where the ball turns round', () => {
     expect(turns([{ to: 1, speed: 1 }, { to: 0, speed: 1 }])).toEqual([1]);
     expect(turns([{ to: 0.4, speed: 1 }, { to: 1, speed: 2 }])).toEqual([]);

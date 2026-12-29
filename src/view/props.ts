@@ -29,6 +29,9 @@ export class Ball extends Container {
   /** 1 is a normal marble. */
   size = 1;
   ghostly = false;
+  /** 1 is out in the open, 0 is gone through a portal. */
+  presence = 1;
+  private turn = 0;
 
   constructor(kind: 'marble' | 'blue' = 'marble') {
     super();
@@ -55,7 +58,11 @@ export class Ball extends Container {
   /** Rolls without slipping: the angle comes straight from the distance covered. */
   roll(distance: number): void {
     const turn = distance / (2 * Math.PI * BALL_RADIUS * this.size);
-    this.body.texture = this.frames[Math.floor((((turn % 1) + 1) % 1) * this.frames.length)];
+    const at = (((turn % 1) + 1) % 1) * this.frames.length;
+    const frame = Math.round(at);
+    this.body.texture = this.frames[frame % this.frames.length];
+    // The few degrees between two frames are turned by hand, so slow balls roll without stepping.
+    this.turn = ((at - frame) / this.frames.length) * 2 * Math.PI;
   }
 
   /** Positive is flat like a pancake, negative is tall like an egg. */
@@ -77,9 +84,10 @@ export class Ball extends Container {
     const speed = seconds > 0 ? Math.hypot(dx, dy) / seconds : 0;
     // Fast balls stretch a little along the way they go.
     const lean = Math.min(0.13, speed / 6500) * (Math.abs(dx) > Math.abs(dy) ? 1 : -1);
-    const { size } = this;
+    const size = this.size * this.presence;
+    this.body.rotation = this.turn;
     this.body.scale.set((1 + flat + lean) * size, (1 - flat * 0.9 - lean) * size);
-    this.body.y = BALL_RADIUS * (1 - this.body.scale.y);
+    this.body.y = BALL_RADIUS * (this.size - this.body.scale.y) + BALL_RADIUS * (1 - this.size);
     this.body.visible = !this.ghostly;
     this.shadow.scale.set((1 + flat * 0.6) * size, size);
     if (this.visible && speed > 160 && speed < 6000) {
@@ -157,6 +165,56 @@ export class Cup extends Container {
   }
 }
 
+/** A brass ring with a whirlpool inside. Sparks fall in on one side and fly out on the other. */
+class Portal extends Container {
+  readonly spring = new Spring(300, 9);
+  private pool = new Container();
+  private deep;
+  private near;
+  private halo;
+  private sparks: Sprite[] = [];
+  private clock = 0;
+
+  constructor(ring: ArtName, vortex: ArtName, tint: number, private readonly flow: 1 | -1) {
+    super();
+    this.halo = light('glow', tint, 0.6, this);
+    this.halo.scale.set(0.95, 1.4);
+    const floor = light('glow', tint, 0.55, this);
+    floor.position.set(0, 50);
+    floor.scale.set(1, 0.2);
+    // The pool is a round picture seen from the side, so it can spin inside an oval ring.
+    this.pool.scale.set(0.46, 0.74);
+    this.deep = sprite(vortex, this.pool);
+    this.near = light(vortex, 0xffffff, 0.55, this.pool);
+    for (let i = 0; i < 12; i++) this.sparks.push(light('glow', i % 3 ? tint : 0xffffff, 1, this.pool));
+    this.addChild(this.pool);
+    sprite(ring, this);
+  }
+
+  update(seconds: number): void {
+    this.clock += seconds;
+    const v = Math.max(-0.35, Math.min(0.35, this.spring.update(seconds)));
+    this.scale.set(1.42 * (1 + v), 1.42 * (1 - v * 0.7));
+    const { clock, flow } = this;
+    const breath = 1 + 0.05 * Math.sin(clock * 3);
+    this.deep.rotation = clock * 2.1 * flow;
+    this.deep.scale.set(1.02 * breath);
+    // A second, smaller and faster copy gives the hole its depth.
+    this.near.rotation = clock * 4.4 * flow + 1;
+    this.near.scale.set(0.62 + 0.05 * Math.sin(clock * 4));
+    this.halo.alpha = 0.5 + 0.15 * Math.sin(clock * 3) + Math.abs(v) * 2;
+    this.sparks.forEach((spark, i) => {
+      const t = (clock * 0.75 + i / this.sparks.length) % 1;
+      const out = flow > 0 ? 1 - t : t;
+      const angle = (i * 2.4 + clock * 1.5 + (1 - out) * 5) * flow;
+      const radius = 4 + out * 42;
+      spark.position.set(Math.cos(angle) * radius, Math.sin(angle) * radius);
+      spark.scale.set((0.06 + out * 0.1) * 1.6, 0.06 + out * 0.1);
+      spark.alpha = Math.sin(t * Math.PI);
+    });
+  }
+}
+
 /** Rail, gates, toy-house tunnel, pads and bumper of a slide round. */
 export class Track extends Container {
   readonly cover = new Container();
@@ -172,7 +230,7 @@ export class Track extends Container {
   private legs = [sprite('leg'), sprite('leg')];
   private plank = sliced('plank', 60, 20);
   private pad = sprite('boost');
-  private portals = [sprite('portal_in'), sprite('portal_out')];
+  private portals = [new Portal('portal_in', 'vortex_in', 0x9b6bff, 1), new Portal('portal_out', 'vortex_out', 0xffb02e, -1)];
   private house = sprite('houseL');
   private ribbon = sprite('ribbon');
   private flag = sprite('flag');
@@ -181,10 +239,10 @@ export class Track extends Container {
 
   constructor() {
     super();
-    this.top.addChild(this.plank, ...this.greens, this.red, ...this.portals, this.bumper, this.pad);
+    this.top.addChild(this.plank, ...this.portals, ...this.greens, this.red, this.bumper, this.pad);
     this.addChild(this.ground, ...this.legs, this.top);
     this.cover.addChild(this.house, this.ribbon, this.flag);
-    this.portals.forEach((p) => { p.y = -58; });
+    this.portals.forEach((p) => { p.y = -68; });
   }
 
   /** `widths` are the real hit windows at the ball's speed, so what you see is what is judged. */
@@ -247,6 +305,11 @@ export class Track extends Container {
     this.flag.scale.set(value ? 0.62 : 1, value ? 0.7 : 1);
   }
 
+  /** The portal gulps, or spits. */
+  gulp(out: boolean): void {
+    this.portals[out ? 1 : 0].spring.kick(out ? 9 : -9);
+  }
+
   reset(): void {
     for (const spring of [this.bumperSpring, this.sag, this.red.spring, ...this.greens.map((g) => g.spring)]) spring.reset();
   }
@@ -257,7 +320,7 @@ export class Track extends Container {
     this.bumper.scale.set(1 - squeeze, 1 + squeeze * 0.45);
     this.bumper.rotation = squeeze * 0.12;
     this.top.y = this.sag.update(seconds) * 14;
-    this.portals.forEach((p, i) => p.scale.set(1 + 0.04 * Math.sin(this.clock * 5 + i * 2), 1 - 0.04 * Math.sin(this.clock * 5 + i * 2)));
+    for (const portal of this.portals) if (portal.visible) portal.update(seconds);
     for (const gate of [...this.greens, this.red]) gate.update(seconds);
   }
 }

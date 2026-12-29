@@ -1,7 +1,5 @@
 import { CHAPTER, type Leg, type RoundConfig } from '../config';
 
-/** A run that picks up speed, cut into short legs. */
-const downhill = (from: number, to: number): Leg[] => Array.from({ length: 10 }, (_, i) => ({ to: (i + 1) / 10, speed: from + ((to - from) * i) / 9 }));
 const back = (speed: number): Leg[] => [{ to: 1, speed }, { to: 0, speed }];
 
 /** Thirty levels, thirty tricks. No trick is used twice as the main idea. */
@@ -27,7 +25,7 @@ export const LEVELS: RoundConfig[] = [
   { kind: 'slide', title: 'The gate is moving', legs: [{ to: 1, speed: 0.48 }], gates: [{ at: 0.7 }], sway: { by: 0.12, ms: 2100 } },
   { kind: 'slide', title: 'Only its shadow', legs: [{ to: 1, speed: 0.5 }], gates: [{ at: 0.72 }], ghost: true },
   { kind: 'slide', title: 'Somebody fix that lamp', legs: back(0.6), gates: [{ at: 0.5, pass: 2 }], bumper: true, flicker: { on: 260, off: 330 } },
-  { kind: 'slide', title: 'It is all downhill', legs: downhill(0.2, 1.05), gates: [{ at: 0.82 }], tilt: 7 },
+  { kind: 'slide', title: 'It is all downhill', legs: [{ to: 1, speed: 0.12, end: 1.1 }], gates: [{ at: 0.8 }], tilt: 7 },
   // Trust nobody
   { kind: 'slide', title: 'Look again', legs: [{ to: 1, speed: 0.4 }], gates: [{ at: 0.44 }], decoy: 0.84, swap: { at: 420, ms: 520 } },
   { kind: 'slide', title: 'Blue is just faster', legs: [{ to: 1, speed: 0.42 }], gates: [{ at: 0.74 }], rival: [{ to: 1, speed: 0.62 }], tunnel: { from: 0.42, to: 0.92 } },

@@ -273,7 +273,9 @@ export class Game {
     this.seat = () => {
       const { trackW } = this.stage.layout;
       const height = hop ? hop.height * Math.abs(Math.sin((this.travelled(legs, clock) / hop.length) * Math.PI)) : 0;
-      this.moveOnRail(this.ball, smoothAt(legs, clock), height);
+      const at = smoothAt(legs, clock);
+      this.moveOnRail(this.ball, at, height);
+      this.ball.presence = round.portals ? this.nearPortal(round.portals, legs, clock) : 1;
       if (round.rival) this.moveOnRail(this.rivals[0], smoothAt(round.rival, clock));
       if (!round.sway && !round.swap) return;
       const gate = gateAt(round, 0, clock);
@@ -320,6 +322,14 @@ export class Game {
     return { verdict, detail: `${Math.abs(Math.round(last.error))} ms ${last.error < 0 ? 'early' : 'late'}` };
   }
 
+  /** The ball shrinks into one portal and grows out of the other. */
+  private nearPortal(portals: { in: number; out: number }, legs: SlideRoundConfig['legs'], seconds: number): number {
+    const at = positionAt(legs, seconds);
+    const jumped = this.travelled(legs, seconds) >= portals.in - 1e-6;
+    const far = Math.abs(at - (jumped ? portals.out : portals.in)) / 0.075;
+    return 0.12 + 0.88 * Math.min(1, far) ** 0.7;
+  }
+
   /** Track lengths covered so far, whichever way the ball went. */
   private travelled(legs: SlideRoundConfig['legs'], seconds: number): number {
     let at = 0;
@@ -329,9 +339,10 @@ export class Game {
       if ('wait' in leg) left -= leg.wait;
       else if ('jump' in leg) at = leg.jump;
       else {
-        const step = Math.min(Math.abs(leg.to - at), Math.max(0, left) * leg.speed);
-        sum += step;
-        left -= Math.abs(leg.to - at) / leg.speed;
+        const { starts, end } = timeline([{ jump: at }, leg]);
+        const duration = end - starts[1];
+        sum += Math.abs(positionAt([{ jump: at }, leg], Math.min(Math.max(0, left), duration)) - at);
+        left -= duration;
         at = leg.to;
       }
       if (left <= 0) break;
@@ -587,6 +598,7 @@ export class Game {
 
   private warp(out: boolean): void {
     this.ball.squash(out ? 9 : -9);
+    this.track.gulp(out);
     if (out) this.ball.calm();
     else this.sfx.warp();
     if (this.stage.darkness > 0.5) return;
@@ -725,7 +737,7 @@ export class Game {
     for (const part of [this.track, this.track.cover, this.arena, ...this.cups, ...this.balls, ...this.balls.map((b) => b.shadow)]) part.visible = false;
     for (const ball of this.balls) {
       ball.calm();
-      Object.assign(ball, { size: 1, ghostly: false });
+      Object.assign(ball, { size: 1, ghostly: false, presence: 1 });
     }
     this.track.reset();
     this.track.red.y = this.track.greens[0].y = 0;

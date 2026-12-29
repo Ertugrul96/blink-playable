@@ -10,14 +10,18 @@ export function positionAt(legs: Leg[], seconds: number): number {
       continue;
     }
     const duration = legSeconds(leg, at);
-    if (left < duration) return 'wait' in leg ? at : at + Math.sign(leg.to - at) * left * leg.speed;
+    if (left < duration) return 'wait' in leg ? at : at + Math.sign(leg.to - at) * covered(leg, duration, left);
     left -= duration;
     if ('to' in leg) at = leg.to;
   }
   return at;
 }
 
-const legSeconds = (leg: Leg, from: number): number => ('wait' in leg ? leg.wait : 'to' in leg ? Math.abs(leg.to - from) / leg.speed : 0);
+/** Distance after `seconds` on a leg, with even acceleration if it has any. */
+const covered = ({ speed, end = speed }: { speed: number; end?: number }, duration: number, seconds: number): number =>
+  speed * seconds + ((end - speed) * seconds ** 2) / (2 * duration);
+
+const legSeconds = (leg: Leg, from: number): number => ('wait' in leg ? leg.wait : 'to' in leg ? (2 * Math.abs(leg.to - from)) / (leg.speed + (leg.end ?? leg.speed)) : 0);
 
 /** When each leg starts, and when the last one ends. */
 export function timeline(legs: Leg[]): { starts: number[]; end: number } {

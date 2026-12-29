@@ -60,4 +60,8 @@ export function sliced(name: ArtName, side: number, cap = side): NineSliceSprite
   return s;
 }
 
-export const GOLD = new FillGradient({ type: 'linear', start: { x: 0, y: 0 }, end: { x: 0, y: 1 }, textureSpace: 'local', colorStops: [{ offset: 0, color: '#fffbea' }, { offset: 0.55, color: '#ffeec2' }, { offset: 1, color: '#ffc766' }] });
+export const GOLD = new FillGradient({ type: 'linear', start: { x: 0, y: 0 }, end: { x: 0, y: 1 }, textureSpace: 'local', colorStops: [
+    // The gradient starts over on every line. The tails of the line above reach into this first bit, so it stays gold.
+    { offset: 0, color: '#ffc766' }, { offset: 0.28, color: '#ffc766' }, { offset: 0.29, color: '#fffbea' },
+    { offset: 0.64, color: '#ffeec2' }, { offset: 1, color: '#ffc766' },
+  ] });
