@@ -35,6 +35,9 @@ export interface GameOptions {
   link: HTMLAnchorElement;
 }
 
+/** The countdown before a guess: three beats. */
+const COUNT = { from: 3, ms: 420 };
+
 export class Game {
   private tweens: Tweens;
   private sfx = new Sfx();
@@ -363,7 +366,8 @@ export class Game {
       cups.forEach((cup, i) => {
         cup.position.set(w / 2 + (places[i] - 1) * gap, railY + 12 + depth[i] * 26);
         cup.scale.set((1 + depth[i] * 0.13) * 1.12);
-        cup.zIndex = depth[i];
+        // Always in front of the plank and the marble, also while passing behind another cup.
+        cup.zIndex = 10 + depth[i];
         cup.lift = lifts[i];
       });
       if (inside) ball.position.set(w / 2 + (at - 1) * gap, railY - BALL_RADIUS + this.drift.y);
@@ -383,6 +387,7 @@ export class Game {
     ball.visible = ball.shadow.visible = false;
     await tweens.wait(260);
 
+    this.onTap = () => this.tooSoon();
     for (const [a, b] of round.swaps) {
       const first = places.indexOf(a);
       const second = places.indexOf(b);
@@ -405,7 +410,8 @@ export class Game {
       await tweens.wait(pace * 0.12);
     }
     at = shuffle(round.start, round.swaps);
-    this.hud.say('Where is it?');
+    this.hud.say('Now pick a cup');
+    this.sfx.go();
     const right = holder();
     const tap = this.options.autoplay ? await tweens.wait(600).then(() => ({ ...this.global(cups[right]) })) : await this.nextTap();
     const picked = cups.reduce((best, cup, i) => (Math.abs(this.global(cup).x - tap.x) < Math.abs(this.global(cups[best]).x - tap.x) ? i : best), 0);
@@ -422,6 +428,12 @@ export class Game {
     ball.squash(6);
     inside = true;
     return { verdict: correct ? 'perfect' : 'miss', detail: correct ? 'Sharp eyes' : 'It was over there' };
+  }
+
+  /** A tap before its time gets an answer, not silence. */
+  private tooSoon(): void {
+    this.sfx.clunk();
+    this.hud.nudge('Not yet');
   }
 
   /** Where something on the rail is, in the units of the overlay. */
@@ -461,6 +473,9 @@ export class Game {
     this.sfx.launch();
 
     const last = { ...round.velocity };
+    const opensAt = Math.max(round.stopAt, round.blinkAt + COUNT.from * COUNT.ms);
+    let shown = 0;
+    this.onTap = () => this.tooSoon();
     await this.race((ms) => {
       seconds = Math.min(ms, round.stopAt) / 1000;
       const now = at(seconds);
@@ -476,10 +491,19 @@ export class Game {
       last.x = vx;
       last.y = vy;
       this.seat();
-      return ms >= round.stopAt;
+      // Counts down in the dark, so it is clear when a tap starts to count.
+      const digit = ms < round.blinkAt ? 0 : Math.max(1, Math.ceil((opensAt - ms) / COUNT.ms));
+      if (digit !== shown) {
+        shown = digit;
+        this.sfx.tick();
+      }
+      this.hud.count(digit, this.arenaBox.x + this.arenaBox.w / 2, this.arenaBox.y + this.arenaBox.h / 2);
+      return ms >= opensAt;
     }, round, [], misses);
+    this.hud.count(0);
+    this.sfx.go();
 
-    this.hud.say(decoys.length ? 'Where is the red one?' : 'Where is it?');
+    this.hud.say(decoys.length ? 'Tap on the red one' : 'Tap where it is');
     const guess = this.options.autoplay
       ? await this.tweens.wait(800).then(() => ({ x: this.ball.x + 18, y: this.ball.y - 14 }))
       : await this.nextTap();

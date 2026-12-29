@@ -48,6 +48,8 @@ export class IconButton extends Container {
 
 export class Hud extends Container {
   private title = label(58);
+  private digit = label(190);
+  private digitShown = 0;
   private verdict = new Container();
   private word = label(96);
   private detail = label(38);
@@ -58,6 +60,7 @@ export class Hud extends Container {
   private map: IconButton;
   private layout!: Layout;
   private titleSize = 1;
+  private nudged = '';
   /** Where the pop-up belongs, as a fraction of the screen, so a resize can move it. */
   private spot = { x: 0.5, y: 0 };
 
@@ -75,7 +78,8 @@ export class Hud extends Container {
     shade.y = 12;
     sprite('sign', this.sign);
     this.sign.addChild(this.level, this.pips);
-    this.addChild(this.title, this.sign, this.map, this.sound, this.verdict);
+    this.digit.visible = false;
+    this.addChild(this.title, this.digit, this.sign, this.map, this.sound, this.verdict);
   }
 
   place(layout: Layout): void {
@@ -119,6 +123,28 @@ export class Hud extends Container {
     }, ease.back);
   }
 
+  /** Shows a big number at a place on the screen. 0 takes it away. */
+  count(digit: number, x = 0, y = 0): void {
+    this.digit.visible = digit > 0;
+    this.digit.position.set(x, y);
+    if (digit === this.digitShown) return;
+    this.digitShown = digit;
+    if (!digit) return;
+    this.digit.text = String(digit);
+    void this.tweens.run(300, (t) => this.digit.scale.set(0.5 + 0.5 * t), ease.back);
+  }
+
+  /** Replaces the title for a moment and shakes it. */
+  nudge(text: string): void {
+    const before = this.title.text === text ? this.nudged : this.title.text;
+    this.nudged = before;
+    this.title.text = text;
+    void this.tweens.run(420, (t) => {
+      this.title.x = this.layout.w / 2 + Math.sin(t * 22) * 14 * (1 - t);
+      if (t === 1 && this.title.text === text) this.title.text = before;
+    }, ease.linear);
+  }
+
   async showVerdict(word: string, detail: string, x: number, y: number): Promise<void> {
     this.word.text = word;
     this.detail.text = detail;
@@ -133,6 +159,7 @@ export class Hud extends Container {
   }
 
   clear(): void {
+    this.count(0);
     this.verdict.visible = false;
     this.title.text = '';
   }

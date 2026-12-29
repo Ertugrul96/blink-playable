@@ -41,6 +41,8 @@ export class Sfx {
   warp(): void { this.tone(900, 240, 'sine', 0.12, 120); this.tone(120, 260, 'sine', 0.12, 900, 90); }
   slide(): void { this.tone(420, 90, 'triangle', 0.06, 300); }
   clunk(): void { this.tone(130, 90, 'square', 0.07, 70); }
+  tick(): void { this.tone(660, 70, 'triangle', 0.14); }
+  go(): void { this.tone(990, 200, 'triangle', 0.16, 1320); }
   wall(): void { this.tone(240, 60, 'triangle', 0.12, 160); }
   perfect(): void { [523, 659, 784, 1047].forEach((f, i) => this.tone(f, 240, 'triangle', 0.15, f, i * 65)); }
   good(): void { [440, 587].forEach((f, i) => this.tone(f, 200, 'triangle', 0.14, f, i * 80)); }
