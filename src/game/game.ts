@@ -1,23 +1,31 @@
 import type { FederatedPointerEvent } from 'pixi.js';
 import { networkExit } from '../ad/sdk';
-import { CTA_URL, JUDGE, PALETTE, ROUNDS, type SlideRoundConfig, type SpotRoundConfig } from '../config';
+import { AD_ROUNDS, CHAPTER, CTA_URL, JUDGE, LEVELS, PALETTE, type RoundConfig, type SlideRoundConfig, type SpotRoundConfig } from '../config';
+import { Progress } from '../core/progress';
 import { Sfx } from '../core/sfx';
 import { ease, Tweens } from '../core/tween';
-import { judge, rank, scoreRound, type Verdict } from '../logic/judge';
-import { bounce, positionAt, timeAt } from '../logic/motion';
+import { assistFor, judge, rank, scoreRound, starsFor, type Verdict } from '../logic/judge';
+import { chapterName, chapterOf, createLevel } from '../logic/levels';
+import { bounce, crossing, distanceAt, fold, gateAt, timeAt } from '../logic/motion';
 import { Cat } from '../view/cat';
 import { EndCard } from '../view/endcard';
 import { Fx } from '../view/fx';
 import { Hud } from '../view/hud';
 import { Lamp } from '../view/lamp';
+import { LevelMap } from '../view/levelmap';
 import { Arena, Ball, BALL_RADIUS, Track } from '../view/props';
 import { foreground, Room } from '../view/room';
 import type { Stage } from '../view/stage';
 
 interface Tap { x: number; y: number; stamp: number }
 interface Attempt { verdict: Verdict; detail: string }
+interface Result { verdict: Verdict; misses: number }
 
 export interface GameOptions {
+  /** `ad` is the 30 second cut with an end card, `full` is the game with 100 levels. */
+  mode: 'ad' | 'full';
+  /** Opens the full game at this level instead of the first unsolved one. */
+  startLevel?: number;
   /** Plays itself. Used to record the preview and as an attract mode. */
   autoplay: boolean;
   /** Set for people who prefer reduced motion: no shake and no flicker. */
@@ -32,13 +40,19 @@ export class Game {
   private cat = new Cat();
   private lamp = new Lamp();
   private ball = new Ball();
+  /** The blue marble that only wants attention. */
+  private rival = new Ball('blue');
   private track = new Track();
   private arena = new Arena();
   private hud: Hud;
   private fx: Fx;
   private end = new EndCard();
+  private progress = new Progress();
+  private map: LevelMap;
 
   private onTap?: (tap: Tap) => void;
+  /** Takes the running round off the ticker, so a new level can start in the middle of it. */
+  private stopRace: () => void = () => {};
   /** Draws the current round. Kept as a function so a resize can redraw it at any moment. */
   private redraw: () => void = () => {};
   /** Puts the ball at its place on the track, in the units of the current layout. */
@@ -50,11 +64,12 @@ export class Game {
   constructor(private readonly stage: Stage, private readonly options: GameOptions) {
     const { app, world, overlay } = stage;
     this.tweens = new Tweens(app.ticker);
-    this.hud = new Hud(this.tweens);
+    this.hud = new Hud(this.tweens, { sound: () => this.toggleSound(), map: () => this.openMap() });
+    this.map = new LevelMap(this.progress, (level) => this.jumpTo(level), () => this.closeMap());
     this.fx = new Fx(this.tweens);
 
-    world.addChild(this.room, this.lamp.beam, this.track, this.arena, this.ball.shadow, this.ball, this.track.cover, this.lamp, this.room.toys, this.cat);
-    overlay.addChild(this.room.moonlight, this.lamp.lid, this.cat.eyes, this.fx, this.hud, this.end);
+    world.addChild(this.room, this.lamp.beam, this.track, this.arena, this.rival.shadow, this.ball.shadow, this.rival, this.ball, this.track.cover, this.lamp, this.room.toys, this.cat);
+    overlay.addChild(this.room.moonlight, this.lamp.lid, this.cat.eyes, this.fx, this.hud, this.end, this.map);
     this.hide();
 
     app.stage.eventMode = 'static';
@@ -65,13 +80,6 @@ export class Game {
       event.preventDefault();
       this.sfx.unlock();
       this.onTap?.({ x: this.ball.x, y: this.ball.y, stamp: event.timeStamp });
-    });
-
-    this.hud.sound.on('pointerdown', (event: FederatedPointerEvent) => {
-      event.stopPropagation();
-      this.sfx.unlock();
-      this.sfx.muted = !this.sfx.muted;
-      this.hud.setMuted(this.sfx.muted);
     });
 
     options.link.href = CTA_URL;
@@ -88,36 +96,102 @@ export class Game {
       const target = this.ball.visible ? this.ball : { x: this.lamp.x, y: this.lamp.y + 400 };
       this.room.update(deltaMS, stage.darkness);
       this.lamp.update(deltaMS, target, stage.darkness);
-      this.cat.update(deltaMS, target);
+      this.cat.update(deltaMS, target, stage.darkness);
       this.fx.update(deltaMS);
     });
     this.place();
   }
 
-  async run(): Promise<never> {
-    await this.intro();
-    for (;;) {
-      const results: { verdict: Verdict; score: number }[] = [];
-      for (const round of ROUNDS) {
-        this.hud.setProgress(results.map((r) => r.verdict), ROUNDS.length);
-        results.push(await this.playRound(round));
-      }
-      this.hud.setProgress(results.map((r) => r.verdict), ROUNDS.length);
-      await this.finish(results);
-    }
+  async run(): Promise<void> {
+    const { mode, startLevel } = this.options;
+    if (mode === 'ad') return this.playAd();
+    const level = startLevel ?? this.progress.next;
+    this.enter(level);
+    if (startLevel === undefined) await this.intro();
+    return this.playFrom(level);
   }
 
   // ---------------------------------------------------------------- flow
 
+  private async playAd(): Promise<void> {
+    this.hud.setProgress([], AD_ROUNDS.length);
+    await this.intro();
+    for (;;) {
+      const results: Result[] = [];
+      for (const round of AD_ROUNDS) {
+        results.push(await this.playRound(round, JUDGE.maxAdMisses));
+        this.hud.setProgress(results.map((r) => r.verdict), AD_ROUNDS.length);
+      }
+      const average = results.reduce((sum, r) => sum + scoreRound(r.verdict, r.misses), 0) / results.length;
+      const perfects = results.filter((r) => r.verdict === 'perfect').length;
+      await this.finish(rank(average), `${Math.round(average)} out of 100\n${perfects} perfect ${perfects === 1 ? 'tap' : 'taps'}`, 'Play again');
+      this.hud.setProgress([], AD_ROUNDS.length);
+    }
+  }
+
+  private async playFrom(first: number): Promise<void> {
+    for (let level = first; ; level++) {
+      this.enter(level);
+      const { verdict, misses } = await this.playRound(createLevel(level), Infinity);
+      this.progress.record(level, starsFor(verdict, misses));
+      if ((level + 1) % CHAPTER) continue;
+
+      const chapter = chapterOf(level);
+      const stars = Array.from({ length: CHAPTER }, (_, i) => this.progress.of(chapter * CHAPTER + i)).reduce((a, b) => a + b, 0);
+      const last = level === LEVELS - 1;
+      await this.finish(last ? 'Eyes like an owl' : `${chapterName(chapter)}: done`, last ? `All ${LEVELS} levels\n${this.progress.total} of ${LEVELS * 3} stars` : `${stars} of ${CHAPTER * 3} stars`, last ? 'From the top' : 'Next chapter');
+      if (last) level = -1;
+    }
+  }
+
+  private enter(level: number): void {
+    this.hud.showLevel(level);
+    this.room.decorate(Math.floor(chapterOf(level) / 2));
+  }
+
+  /** Leaves whatever is happening right now and starts `level`. */
+  private jumpTo(level: number): void {
+    this.closeMap();
+    this.tweens.clear();
+    this.stopRace();
+    this.onTap = undefined;
+    this.end.visible = false;
+    this.options.link.style.display = 'none';
+    this.ball.scale.set(1);
+    this.track.bumper.scale.set(1);
+    this.setDarkness(0);
+    this.hud.clear();
+    this.hide();
+    void this.playFrom(level);
+  }
+
+  private openMap(): void {
+    this.sfx.unlock();
+    this.tweens.paused = true;
+    this.options.link.style.visibility = 'hidden';
+    this.map.open(this.progress.next);
+  }
+
+  private closeMap(): void {
+    this.map.visible = false;
+    this.options.link.style.visibility = 'visible';
+    this.tweens.paused = false;
+  }
+
+  private toggleSound(): void {
+    this.sfx.unlock();
+    this.sfx.muted = !this.sfx.muted;
+    this.hud.setMuted(this.sfx.muted);
+  }
+
   private async intro(): Promise<void> {
-    this.hud.setProgress([], ROUNDS.length);
     this.hud.say('Keep your eye on the ball');
     await this.tweens.wait(500);
     await this.blink(180);
     let waiting = true;
     void (async () => {
       while (waiting) {
-        this.fx.pulse(this.stage.layout.w / 2, this.stage.layout.railY - 60, PALETTE.cream, 90);
+        this.fx.pulse(this.stage.layout.w / 2, this.stage.layout.railY - 60, PALETTE.room, 90);
         await this.tweens.wait(900);
       }
     })();
@@ -127,20 +201,18 @@ export class Game {
     waiting = false;
   }
 
-  private async playRound(round: SlideRoundConfig | SpotRoundConfig): Promise<{ verdict: Verdict; score: number }> {
+  private async playRound(round: RoundConfig, maxMisses: number): Promise<Result> {
     for (let misses = 0; ; misses++) {
       this.hud.say(misses ? 'Again. You can do this' : round.title);
       const { verdict, detail } = round.kind === 'slide' ? await this.slide(round, misses) : await this.spot(round, misses);
       await this.celebrate(verdict, detail);
       this.hide();
-      if (verdict !== 'miss' || misses === JUDGE.maxMisses - 1) return { verdict, score: scoreRound(verdict, misses) };
+      if (verdict !== 'miss' || misses === maxMisses - 1) return { verdict, misses };
     }
   }
 
-  private async finish(results: { verdict: Verdict; score: number }[]): Promise<void> {
-    const average = results.reduce((sum, r) => sum + r.score, 0) / results.length;
-    const perfects = results.filter((r) => r.verdict === 'perfect').length;
-    this.end.fill(rank(average), `${Math.round(average)} out of 100\n${perfects} perfect ${perfects === 1 ? 'tap' : 'taps'}`);
+  private async finish(headline: string, detail: string, next: string): Promise<void> {
+    this.end.fill(headline, detail, next);
     this.hud.say('');
     this.end.visible = true;
     this.place();
@@ -149,7 +221,7 @@ export class Game {
     await this.tweens.run(380, (t) => { this.end.alpha = t; });
     this.options.link.style.display = 'block';
     if (this.options.autoplay) await this.tweens.wait(3500);
-    else await new Promise<void>((resolve) => this.end.again.once('pointertap', () => resolve()));
+    else await new Promise<void>((resolve) => this.end.again.removeAllListeners('pointertap').once('pointertap', () => resolve()));
     this.options.link.style.display = 'none';
     this.end.visible = false;
   }
@@ -157,60 +229,78 @@ export class Game {
   // ---------------------------------------------------------------- rounds
 
   private async slide(round: SlideRoundConfig, misses: number): Promise<Attempt> {
-    const hitAt = timeAt(round.segments, round.target) * 1000;
-    const speed = round.segments.find((s) => s.to >= round.target)!.speed;
-    const assist = 1 + misses * JUDGE.assistPerMiss;
-    let position = 0;
+    const { seconds: hit, speed } = crossing(round);
+    const hitAt = hit * 1000;
+    const turnAt = round.bumper ? timeAt(round.segments, 1) * 1000 : Infinity;
+    const pathEnd = round.bumper ? 2 : 1;
+    let clock = 0;
+    let distance = 0;
 
     this.redraw = () => {
-      const { trackX, trackW, railY, floorY, tall } = this.stage.layout;
+      const { trackX, trackW, railY, floorY, titleY } = this.stage.layout;
       this.track.position.set(trackX, railY);
-      this.track.draw(round, trackW, (2 * JUDGE.slideMs.good * assist * speed * trackW) / 1000, floorY - railY + 14);
-      // A flatter house in landscape keeps its flag clear of the title.
-      this.track.cover.scale.y = tall ? 1 : 0.86;
+      this.track.draw(round, trackW, (2 * JUDGE.slideMs.good * assistFor(misses) * speed * trackW) / 1000, floorY - railY + 14);
+      this.track.low = railY - titleY < 360;
       this.seat();
     };
-    this.seat = () => this.moveOnRail(position);
+    this.seat = () => {
+      this.moveOnRail(fold(distance));
+      if (round.sway) this.track.moveGate(gateAt(round, clock) * this.stage.layout.trackW);
+    };
     this.track.visible = this.track.cover.visible = this.ball.visible = this.ball.shadow.visible = true;
     this.redraw();
     await this.dropIn();
     await this.tweens.wait(350);
     this.sfx.launch();
 
-    let boosted = false;
+    let padded = false;
+    let turned = false;
     const stoppedAt = await this.race((ms) => {
-      position = positionAt(round.segments, ms / 1000);
+      clock = ms / 1000;
+      distance = distanceAt(round.segments, clock);
       this.seat();
-      if (round.boostAt !== undefined && !boosted && position >= round.boostAt) {
-        boosted = true;
+      if (round.pad && !padded && distance >= round.pad.at) {
+        padded = true;
         this.sfx.boost();
-        this.fx.burst(this.ball.x, this.ball.y + 20, [PALETTE.ball, PALETTE.cream], 8, 0.5);
+        this.fx.burst(this.ball.x, this.ball.y + 20, round.pad.kind === 'boost' ? [PALETTE.ball, PALETTE.room] : [0x9a6bff, PALETTE.cream], 8, 0.5);
       }
-      return position >= 1;
+      if (!turned && ms >= turnAt) {
+        turned = true;
+        this.sfx.wall();
+        void this.tweens.run(260, (t) => this.track.bumper.scale.set(0.72 + 0.28 * t, 1.1 - 0.1 * t), ease.back);
+      }
+      return distance >= pathEnd;
     }, round.blinkAt, hitAt);
 
     if (stoppedAt === null) {
-      await this.fallOff();
+      await this.fallOff(round.bumper ? -1 : 1);
       await this.lights(true);
       return { verdict: 'miss', detail: 'You have to tap' };
     }
-    position = positionAt(round.segments, stoppedAt / 1000);
+    clock = stoppedAt / 1000;
+    distance = distanceAt(round.segments, clock);
     this.seat();
     await this.reveal(round.tunnel !== undefined);
     const error = stoppedAt - hitAt;
     const verdict = judge(error, JUDGE.slideMs, misses);
+    if (verdict === 'miss') {
+      if (stoppedAt < turnAt && round.bumper) return { verdict, detail: 'Wait for the way back' };
+      if (round.decoy !== undefined && Math.abs(fold(distance) - round.decoy) < 0.1) return { verdict, detail: 'That one was red' };
+    }
     return { verdict, detail: `${Math.abs(Math.round(error))} ms ${error < 0 ? 'early' : 'late'}` };
   }
 
   private async spot(round: SpotRoundConfig, misses: number): Promise<Attempt> {
     let seconds = 0;
-    const at = (s: number) => ({ x: bounce(round.start.x, round.velocity.x, s), y: bounce(round.start.y, round.velocity.y, s) });
+    const path = ({ start, velocity }: Pick<SpotRoundConfig, 'start' | 'velocity'>, s: number) => ({ x: bounce(start.x, velocity.x, s), y: bounce(start.y, velocity.y, s) });
+    const at = (s: number) => path(round, s);
+    const { decoy } = round;
 
     this.redraw = () => {
       const { w, h, tall, titleY } = this.stage.layout;
       // Below the title, above the toys, whatever the screen.
       const top = titleY + (tall ? 150 : 128);
-      const box = { w: Math.min(w - 210, 640), h: 0, x: 0, y: top };
+      const box = { w: Math.min(w - 220, 640), h: 0, x: 0, y: top };
       const front = foreground(this.stage.layout);
       const floor = tall ? front.y - 172 * front.scale - 72 : h - 100;
       box.h = Math.min(tall ? h * 0.27 : 250, floor - top);
@@ -220,8 +310,12 @@ export class Game {
       this.arena.draw(box.w, box.h);
       this.seat();
     };
-    this.seat = () => this.moveInArena(at(seconds));
+    this.seat = () => {
+      this.moveInArena(this.ball, at(seconds));
+      if (decoy) this.moveInArena(this.rival, path(decoy, seconds));
+    };
     this.arena.visible = this.ball.visible = this.ball.shadow.visible = true;
+    this.rival.visible = this.rival.shadow.visible = !!decoy;
     this.redraw();
     await this.dropIn();
     await this.tweens.wait(300);
@@ -241,7 +335,7 @@ export class Game {
       return ms >= round.stopAt;
     }, round.blinkAt);
 
-    this.hud.say('Where is it?');
+    this.hud.say(decoy ? 'Where is the red one?' : 'Where is it?');
     const guess = this.options.autoplay
       ? await this.tweens.wait(800).then(() => ({ x: this.ball.x + 18, y: this.ball.y - 14 }))
       : await this.nextTap();
@@ -249,6 +343,7 @@ export class Game {
     await this.reveal(true);
     const off = Math.hypot(guess.x - this.ball.x, guess.y - this.ball.y);
     const verdict = judge(off, JUDGE.spotPx, misses);
+    if (verdict === 'miss' && decoy && Math.hypot(guess.x - this.rival.x, guess.y - this.rival.y) < off / 2) return { verdict, detail: 'That was the blue one' };
     const balls = off / (BALL_RADIUS * 2);
     return { verdict, detail: verdict === 'perfect' ? 'Right on it' : `${balls.toFixed(1)} balls away` };
   }
@@ -262,12 +357,14 @@ export class Game {
     return new Promise((resolve) => {
       let ms = 0;
       let dark = false;
+      this.stopRace = () => ticker.remove(update);
       const stop = (result: number | null) => {
         ticker.remove(update);
         this.onTap = undefined;
         resolve(result);
       };
       const update = () => {
+        if (this.tweens.paused) return;
         ms += ticker.deltaMS;
         if (blinkAt !== undefined && !dark && ms >= blinkAt) {
           dark = true;
@@ -293,9 +390,13 @@ export class Game {
     if (on) this.sfx.switchOn();
     else this.sfx.switchOff();
     await this.tweens.run(on ? 170 : 130, (t) => {
-      this.stage.darkness = from + (to - from) * t;
-      this.lamp.openness = 1 - this.stage.darkness;
+      this.setDarkness(from + (to - from) * t);
     }, ease.inOut);
+  }
+
+  private setDarkness(value: number): void {
+    this.stage.darkness = value;
+    this.lamp.openness = 1 - value;
   }
 
   private async blink(ms: number): Promise<void> {
@@ -337,17 +438,17 @@ export class Game {
   private async dropIn(): Promise<void> {
     await this.tweens.run(380, (t) => {
       this.drift.y = -260 * (1 - t);
-      this.ball.alpha = this.ball.shadow.alpha = Math.min(1, t * 3);
+      for (const part of [this.ball, this.ball.shadow, this.rival, this.rival.shadow]) part.alpha = Math.min(1, t * 3);
       this.seat();
     }, ease.back);
     this.drift.y = 0;
   }
 
-  private async fallOff(): Promise<void> {
+  private async fallOff(direction: 1 | -1): Promise<void> {
     this.ball.shadow.visible = false;
     await this.tweens.run(460, (t) => {
       const { floorY, railY } = this.stage.layout;
-      this.drift.x = 82 * t;
+      this.drift.x = 92 * t * direction;
       this.drift.y = (floorY - railY + 12) * t * t;
       this.seat();
     }, ease.linear);
@@ -362,15 +463,15 @@ export class Game {
     this.track.cover.position.set(trackX, railY + cover);
   }
 
-  private moveInArena({ x, y }: { x: number; y: number }): void {
+  private moveInArena(ball: Ball, { x, y }: { x: number; y: number }): void {
     const box = this.arenaBox;
-    this.ball.position.set(box.x + x * box.w, box.y + y * box.h + this.drift.y);
-    this.ball.shadow.position.set(this.ball.x + 5, box.y + y * box.h + BALL_RADIUS - 4);
-    this.ball.roll(x * box.w);
+    ball.position.set(box.x + x * box.w, box.y + y * box.h + this.drift.y);
+    ball.shadow.position.set(ball.x + 6, box.y + y * box.h + BALL_RADIUS - 6);
+    ball.roll(x * box.w);
   }
 
   private hide(): void {
-    this.track.visible = this.track.cover.visible = this.arena.visible = this.ball.visible = this.ball.shadow.visible = false;
+    this.track.visible = this.track.cover.visible = this.arena.visible = this.ball.visible = this.ball.shadow.visible = this.rival.visible = this.rival.shadow.visible = false;
     this.track.cover.alpha = 1;
     this.drift = { x: 0, y: 0, cover: 0 };
     this.redraw = this.seat = () => {};
@@ -399,9 +500,10 @@ export class Game {
     this.lamp.setReach(layout.floorY + 30 - layout.lampY, Math.min(layout.w * 0.44, 420));
     // Settles everything that normally follows on the next tick, so a paused game resizes cleanly too.
     this.lamp.update(0, this.ball, this.stage.darkness);
-    this.cat.update(0, this.ball);
+    this.cat.update(0, this.ball, this.stage.darkness);
     this.hud.place(layout);
     this.end.place(layout);
+    this.map.place(layout);
     this.redraw();
 
     // The drawn button gets a real link on top of it, so it opens anywhere, even in a sandboxed frame.

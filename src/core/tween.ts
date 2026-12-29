@@ -12,9 +12,12 @@ interface Job { elapsed: number; ms: number; step: (t: number) => void; ease: (t
 /** A tiny promise-based tween runner. It follows the game ticker, so pausing the game pauses it too. */
 export class Tweens {
   private jobs = new Set<Job>();
+  /** Freezes everything, for example while the level map is open. */
+  paused = false;
 
   constructor(ticker: Ticker) {
     ticker.add(({ deltaMS }) => {
+      if (this.paused) return;
       for (const job of [...this.jobs]) {
         job.elapsed += deltaMS;
         const t = Math.min(1, job.elapsed / job.ms);
@@ -33,5 +36,10 @@ export class Tweens {
 
   wait(ms: number): Promise<void> {
     return this.run(ms, () => {}, ease.linear);
+  }
+
+  /** Drops all running work. Promises that wait for it never settle, which ends their flow. */
+  clear(): void {
+    this.jobs.clear();
   }
 }

@@ -1,25 +1,33 @@
-import { Container, Graphics, Text } from 'pixi.js';
+import { Container, Text } from 'pixi.js';
 import { PALETTE } from '../config';
+import { sliced, sprite } from './art';
 import { FONT, label } from './hud';
-import { PAINT } from './paint';
 import type { Layout } from './stage';
 
 export class Button extends Container {
-  constructor(text: string, solid: boolean, readonly boxWidth: number, readonly boxHeight = 104) {
+  private caption: Text;
+
+  constructor(text: string, solid: boolean, readonly boxWidth: number, readonly boxHeight = 108) {
     super();
-    const x = -boxWidth / 2;
-    const y = -boxHeight / 2;
-    const r = boxHeight / 2;
-    const box = new Graphics()
-      .roundRect(x - 7, y - 7, boxWidth + 14, boxHeight + 24, r + 9).fill(PALETTE.ink)
-      .roundRect(x, y, boxWidth, boxHeight + 9, r).fill(solid ? 0x8d1f35 : 0xb98f4a)
-      .roundRect(x, y, boxWidth, boxHeight, r).fill(solid ? PAINT.roof : PALETTE.cream)
-      .roundRect(x + 26, y + 10, boxWidth - 52, 12, 6).fill({ color: 0xffffff, alpha: 0.4 });
-    const caption = new Text({ text, style: { fontFamily: FONT, fontSize: 36, fill: solid ? PALETTE.cream : PALETTE.ink } });
-    caption.anchor.set(0.5);
-    this.addChild(box, caption);
+    const shade = sprite('shadow', this);
+    shade.tint = 0x1c0810;
+    shade.width = boxWidth * 1.25;
+    shade.height = boxHeight * 1.5;
+    shade.y = 16;
+    // The render has 10 units of air on each side and 16 above and below.
+    const box = sliced(solid ? 'btn_red' : 'btn_cream', 60, 60);
+    box.width = boxWidth + 20;
+    box.position.set(-boxWidth / 2 - 10, -70);
+    this.caption = new Text({ text, style: { fontFamily: FONT, fontSize: 36, fill: solid ? PALETTE.cream : 0x5a2418, padding: 6, dropShadow: { color: solid ? 0x6d0f14 : 0xffffff, alpha: 0.7, angle: Math.PI / 2, distance: 2.5, blur: 1 } } });
+    this.caption.anchor.set(0.5);
+    this.caption.y = -3;
+    this.addChild(box, this.caption);
     this.eventMode = 'static';
     this.cursor = 'pointer';
+  }
+
+  set text(value: string) {
+    this.caption.text = value;
   }
 }
 
@@ -35,9 +43,10 @@ export class EndCard extends Container {
     this.visible = false;
   }
 
-  fill(rank: string, detail: string): void {
-    this.rank.text = rank;
+  fill(headline: string, detail: string, next: string): void {
+    this.rank.text = headline;
     this.detail.text = detail;
+    this.again.text = next;
   }
 
   place({ w, h, tall }: Layout): void {
@@ -50,7 +59,7 @@ export class EndCard extends Container {
     this.detail.position.set(w / 2, y + (tall ? 172 : 112) * size);
     if (tall) {
       this.cta.position.set(w / 2, y + 330 * size);
-      this.again.position.set(w / 2, y + 476 * size);
+      this.again.position.set(w / 2, y + 470 * size);
     } else {
       this.cta.position.set(w / 2 + 180 * size, y + 254 * size);
       this.again.position.set(w / 2 - 200 * size, y + 254 * size);

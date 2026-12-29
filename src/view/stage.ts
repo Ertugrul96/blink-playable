@@ -1,6 +1,5 @@
 import { Application, Container, Graphics } from 'pixi.js';
 import { PALETTE } from '../config';
-import { PAINT } from './paint';
 
 /** The scene is designed on a 720-unit short side. The long side follows the screen. */
 const SHORT_SIDE = 720;
@@ -22,14 +21,14 @@ export function computeLayout(width: number, height: number): Layout {
   const w = width / scale;
   const h = height / scale;
   const tall = h > w * 1.12;
-  const trackW = Math.min(w - 130, 860);
+  const trackW = Math.min(w - 170, 860);
   const railY = tall ? h * 0.69 : h * 0.745;
   return {
     w, h, tall, trackW, railY,
     trackX: (w - trackW) / 2,
-    lampY: tall ? Math.max(170, h * 0.18) : 118,
-    titleY: tall ? Math.max(322, h * 0.365) : 254,
-    floorY: railY + (tall ? 118 : 86),
+    lampY: tall ? Math.max(186, h * 0.18) : 118,
+    titleY: tall ? Math.max(346, h * 0.365) : 258,
+    floorY: railY + (tall ? 112 : 84),
   };
 }
 
@@ -43,7 +42,6 @@ export class Stage {
   darkness = 0;
 
   private root = new Container();
-  private vignette = new Graphics();
   private night = new Graphics();
   private shakePower = 0;
   private listeners: (() => void)[] = [];
@@ -62,7 +60,7 @@ export class Stage {
       preference: 'webgl',
     });
     host.appendChild(this.app.canvas);
-    this.root.addChild(this.world, this.vignette, this.night, this.overlay);
+    this.root.addChild(this.world, this.night, this.overlay);
     this.app.stage.addChild(this.root);
     this.app.ticker.add(({ deltaMS }) => this.update(deltaMS));
     this.resize();
@@ -90,9 +88,7 @@ export class Stage {
     this.layout = computeLayout(width, height);
     const { w, h } = this.layout;
     this.root.scale.set(width / w);
-    const edge = Math.min(w * 0.22, 260);
-    this.vignette.clear().rect(-40, -20, w + 80, 260).fill(PAINT.edgeTop).rect(-20, -40, edge, h + 80).fill(PAINT.edgeLeft).rect(w + 20 - edge, -40, edge, h + 80).fill(PAINT.edgeRight);
-    this.night.clear().rect(-60, -60, w + 120, h + 120).fill(PALETTE.ink);
+    this.night.clear().rect(-60, -60, w + 120, h + 120).fill(0x0d0a1a);
     this.listeners.forEach((listener) => listener());
   }
 
