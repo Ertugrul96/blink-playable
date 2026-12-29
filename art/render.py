@@ -219,10 +219,15 @@ def cup():
     P=palette(); m=mat('cu','ff5f45',.3,coat=.8,sss=.1); lathe(0,0,0,[(.0,1.12),(.36,1.12),(.42,1.06),(.62,.1),(.68,.06),(.68,0),(.6,0)],m,solid=.03); torus(0,0,.05,.66,.05,P['cream']); torus(0,0,.62,.535,.03,P['cream']); torus(0,0,1.08,.38,.045,P['brass'])
     studio((0,0,.5),1.05); light('AREA',(-2,-5,2.4),(0,0,.5),120,2,'fff0d6'); camera(0,.52,170,170,2); shot('cup')
 def portal(c,name):
-    P=palette(); torus(0,0,0,.42,.085,P['brass'],(math.pi/2,0,0),(.62,1,1.3)); torus(0,-.03,0,.35,.05,mat('pg',c,.3,emit=1.5),(math.pi/2,0,0),(.62,1,1.3))
-    studio((0,0,0),1); light('AREA',(-1,-4,2),(0,0,0),50,1.5,'ffffff'); camera(0,0,90,150,2); shot(name)
+    # A little painted toy door, a cousin of the house: wooden arch, cream trim, a brass star, night inside.
+    P=palette(); m=mat('pd',c,.42,coat=.45,bump=.12,bscale=9)
+    arch=lambda w,h,n=20:[(-w,0),(w,0),(w,h)]+[(w*math.cos(t*math.pi/n),h+w*math.sin(t*math.pi/n)) for t in range(1,n)]+[(-w,h)]
+    poly(arch(.37,.46),.05,.34,m,.04); poly(arch(.275,.46),-.13,.06,P['cream'],.03); poly(arch(.235,.46),-.175,.05,mat('ni','1a1546',.9),.005)
+    box(0,-.06,-.0,.86,.5,.07,P['wood'],.03)
+    poly([((.085 if q%2==0 else .04)*math.sin(q*math.pi/5),(.085 if q%2==0 else .04)*math.cos(q*math.pi/5)) for q in range(10)],-.2,.03,P['brass'],.012,z=.815)
+    studio((0,0,.4),1.05); light('AREA',(-1.5,-5,2),(0,0,.4),80,2,'fff0d6'); camera(0,.42,110,120,2); shot(name)
 
-S=dict(cup=cup,portalA=lambda:portal('9b6bff','portal_in'),portalB=lambda:portal('ffb02e','portal_out'),sign=sign,lamp=lamp,eyeball=eyeball,iris=iris,plank=plank,leg=leg,post=post,pane=pane,paneR=lambda:pane('ff4a3a','pane_red'),houseS=lambda:house(2.95,'houseS'),houseXS=lambda:house(2.0,'houseXS'),houseL=lambda:house(4.3,'houseL'),ribbon=ribbon,flag=flag,boost=lambda:pad('red','boost'),slow=lambda:pad('purple','slow',True),bumper=bumper,arena=arena,cat=cat,tail=tail,cateye=cateye,toys=toys,window=lambda:window(0),night=lambda:window(1),owl=owl,btnR=lambda:button('red','btn_red'),btnC=lambda:button('cream','btn_cream'),star=star)
+S=dict(cup=cup,portalA=lambda:portal('8a57c9','portal_in'),portalB=lambda:portal('ef8a35','portal_out'),sign=sign,lamp=lamp,eyeball=eyeball,iris=iris,plank=plank,leg=leg,post=post,pane=pane,paneR=lambda:pane('ff4a3a','pane_red'),houseS=lambda:house(2.95,'houseS'),houseXS=lambda:house(2.0,'houseXS'),houseL=lambda:house(4.3,'houseL'),ribbon=ribbon,flag=flag,boost=lambda:pad('red','boost'),slow=lambda:pad('purple','slow',True),bumper=bumper,arena=arena,cat=cat,tail=tail,cateye=cateye,toys=toys,window=lambda:window(0),night=lambda:window(1),owl=owl,btnR=lambda:button('red','btn_red'),btnC=lambda:button('cream','btn_cream'),star=star)
 for i in range(6): S[f'lid{i}']=lambda i=i:lid(i)
 for i in range(36): S[f'marble{i:02d}']=lambda i=i:marble(i)
 for k in ('sound','mute','map','close','next'): S['icon_'+k]=lambda k=k:icon(k)

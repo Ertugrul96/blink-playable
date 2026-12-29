@@ -14,7 +14,7 @@ import { Hud } from '../view/hud';
 import { Lamp } from '../view/lamp';
 import { LevelMap } from '../view/levelmap';
 import { StartCard } from '../view/startcard';
-import { Arena, Ball, BALL_RADIUS, Cup, Track } from '../view/props';
+import { Arena, Ball, BALL_RADIUS, Cup, LANE, Track } from '../view/props';
 import { foreground, Room } from '../view/room';
 import type { Stage } from '../view/stage';
 
@@ -381,8 +381,8 @@ export class Game {
         cup.zIndex = 10 + depth[i];
         cup.lift = lifts[i];
       });
-      if (inside) ball.position.set(w / 2 + (at - 1) * gap, railY - BALL_RADIUS + this.drift.y);
-      ball.shadow.position.set(ball.x, railY + 3);
+      if (inside) ball.position.set(w / 2 + (at - 1) * gap, railY + LANE - BALL_RADIUS + this.drift.y);
+      ball.shadow.position.set(ball.x, railY + LANE);
     };
     this.rail.sortableChildren = true;
     this.track.visible = ball.visible = ball.shadow.visible = true;
@@ -603,8 +603,7 @@ export class Game {
     else this.sfx.warp();
     if (this.stage.darkness > 0.5) return;
     const { x, y } = this.global(this.ball);
-    this.fx.pulse(x, y - 20, out ? 0xffb02e : 0x9b6bff, 90);
-    this.fx.burst(x, y - 20, [out ? 0xffb02e : 0x9b6bff, 0xffffff], 9, 0.5);
+    this.fx.burst(x, y - 10, [PALETTE.room, PALETTE.cream], 6, 0.4);
   }
 
   private padHit(kind: 'boost' | 'slow'): void {
@@ -719,8 +718,8 @@ export class Game {
   private moveOnRail(ball: Ball, position: number, height = 0): void {
     const { trackX, trackW, railY } = this.stage.layout;
     const { x, y, cover } = this.drift;
-    ball.position.set(trackX + position * trackW + x, railY - BALL_RADIUS + y - height);
-    ball.shadow.position.set(trackX + position * trackW, railY + 3);
+    ball.position.set(trackX + position * trackW + x, railY + LANE - BALL_RADIUS + y - height);
+    ball.shadow.position.set(trackX + position * trackW, railY + LANE);
     ball.shadow.alpha = 1 - Math.min(0.7, height / 260);
     ball.roll(position * trackW + x);
     this.track.cover.position.set(trackX, railY + cover);

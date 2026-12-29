@@ -4,6 +4,8 @@ import { Spring } from '../core/spring';
 import { light, rolling, sliced, sprite, texture, type ArtName } from './art';
 
 export const BALL_RADIUS = 37;
+/** The marble rolls along the front half of the plank, level with the feet of the gates. */
+export const LANE = 9;
 
 function shadow(parent?: Container): Sprite {
   const s = sprite('shadow', parent);
@@ -20,7 +22,11 @@ export class Ball extends Container {
   /** Copies left behind at speed. They live below the ball. */
   readonly trail = new Container();
   private frames;
+  /** Squash happens here, so it never turns with the marble. */
+  private skin = new Container();
   private body;
+  private blend;
+  private pace = 0;
   private spring = new Spring(520, 13);
   private ghosts: { g: Sprite; life: number }[] = [];
   private next = 0;
@@ -31,18 +37,29 @@ export class Ball extends Container {
   ghostly = false;
   /** 1 is out in the open, 0 is gone through a portal. */
   presence = 1;
-  private turn = 0;
+
 
   constructor(kind: 'marble' | 'blue' = 'marble') {
     super();
     this.colour = kind === 'marble' ? 0xff5a30 : 0x4f8bff;
     this.frames = rolling(kind);
     this.body = new Sprite(this.frames[0]);
-    this.addChild(this.body);
+    this.blend = new Sprite(this.frames[1]);
+    this.skin.addChild(this.body, this.blend);
+    this.addChild(this.skin);
     const soft = shadow(this.shadow);
     soft.width = 104;
     soft.height = 26;
-    soft.alpha = 0.95;
+    soft.alpha = 0.7;
+    // Small and dark right where glass meets wood: this is what glues the marble to the table.
+    const contact = shadow(this.shadow);
+    contact.width = 58;
+    contact.height = 15;
+    contact.y = -1;
+    const core = shadow(this.shadow);
+    core.width = 40;
+    core.height = 9;
+    core.y = -1;
     // Glass throws a little of its own colour on the wood.
     const caustic = light('glow', this.colour, 0.55, this.shadow);
     caustic.width = 84;
@@ -58,11 +75,17 @@ export class Ball extends Container {
   /** Rolls without slipping: the angle comes straight from the distance covered. */
   roll(distance: number): void {
     const turn = distance / (2 * Math.PI * BALL_RADIUS * this.size);
-    const at = (((turn % 1) + 1) % 1) * this.frames.length;
-    const frame = Math.round(at);
-    this.body.texture = this.frames[frame % this.frames.length];
-    // The few degrees between two frames are turned by hand, so slow balls roll without stepping.
-    this.turn = ((at - frame) / this.frames.length) * 2 * Math.PI;
+    const count = this.frames.length;
+    const at = (((turn % 1) + 1) % 1) * count;
+    const frame = Math.floor(at);
+    const part = at - frame;
+    // Two neighbouring angles are turned to meet in the middle and faded into each other.
+    // The swirl lines up, and the light on the glass glides instead of jumping ten degrees at a time.
+    this.body.texture = this.frames[frame % count];
+    this.body.rotation = (part / count) * 2 * Math.PI;
+    this.blend.texture = this.frames[(frame + 1) % count];
+    this.blend.rotation = ((part - 1) / count) * 2 * Math.PI;
+    this.blend.alpha = part;
   }
 
   /** Positive is flat like a pancake, negative is tall like an egg. */
@@ -72,6 +95,7 @@ export class Ball extends Container {
 
   calm(): void {
     this.spring.reset();
+    this.pace = 0;
     this.ghosts.forEach((ghost) => { ghost.life = 0; ghost.g.visible = false; });
     this.last = { x: this.x, y: this.y };
   }
@@ -82,18 +106,20 @@ export class Ball extends Container {
     const dy = this.y - this.last.y;
     this.last = { x: this.x, y: this.y };
     const speed = seconds > 0 ? Math.hypot(dx, dy) / seconds : 0;
+    // Frame times are never quite even. The stretch follows a smoothed speed, or the ball would tremble.
+    if (speed < 6000) this.pace += (speed - this.pace) * Math.min(1, seconds * 7);
     // Fast balls stretch a little along the way they go.
-    const lean = Math.min(0.13, speed / 6500) * (Math.abs(dx) > Math.abs(dy) ? 1 : -1);
+    const lean = Math.min(0.13, this.pace / 6500) * (Math.abs(dx) > Math.abs(dy) ? 1 : -1);
     const size = this.size * this.presence;
-    this.body.rotation = this.turn;
-    this.body.scale.set((1 + flat + lean) * size, (1 - flat * 0.9 - lean) * size);
-    this.body.y = BALL_RADIUS * (this.size - this.body.scale.y) + BALL_RADIUS * (1 - this.size);
-    this.body.visible = !this.ghostly;
+
+    this.skin.scale.set((1 + flat + lean) * size, (1 - flat * 0.9 - lean) * size);
+    this.skin.y = BALL_RADIUS * (this.size - this.skin.scale.y) + BALL_RADIUS * (1 - this.size);
+    this.skin.visible = !this.ghostly;
     this.shadow.scale.set((1 + flat * 0.6) * size, size);
     if (this.visible && speed > 160 && speed < 6000) {
       const ghost = this.ghosts[this.next++ % this.ghosts.length];
       ghost.life = 1;
-      ghost.g.position.set(this.x, this.y + this.body.y);
+      ghost.g.position.set(this.x, this.y + this.skin.y);
     }
     for (const ghost of this.ghosts) {
       ghost.life = Math.max(0, ghost.life - seconds * 4.5);
@@ -165,52 +191,39 @@ export class Cup extends Container {
   }
 }
 
-/** A brass ring with a whirlpool inside. Sparks fall in on one side and fly out on the other. */
+/** A little painted door with the night sky behind it. Stars drift into one and out of the other. */
 class Portal extends Container {
-  readonly spring = new Spring(300, 9);
-  private pool = new Container();
-  private deep;
-  private near;
-  private halo;
-  private sparks: Sprite[] = [];
+  readonly spring = new Spring(300, 10);
+  private glow;
+  private stars: Sprite[] = [];
   private clock = 0;
 
-  constructor(ring: ArtName, vortex: ArtName, tint: number, private readonly flow: 1 | -1) {
+  constructor(door: 'portal_in' | 'portal_out', private readonly flow: 1 | -1) {
     super();
-    this.halo = light('glow', tint, 0.6, this);
-    this.halo.scale.set(0.95, 1.4);
-    const floor = light('glow', tint, 0.55, this);
-    floor.position.set(0, 50);
-    floor.scale.set(1, 0.2);
-    // The pool is a round picture seen from the side, so it can spin inside an oval ring.
-    this.pool.scale.set(0.46, 0.74);
-    this.deep = sprite(vortex, this.pool);
-    this.near = light(vortex, 0xffffff, 0.55, this.pool);
-    for (let i = 0; i < 12; i++) this.sparks.push(light('glow', i % 3 ? tint : 0xffffff, 1, this.pool));
-    this.addChild(this.pool);
-    sprite(ring, this);
+    const shade = shadow(this);
+    shade.width = 130;
+    shade.height = 26;
+    sprite(door, this);
+    this.glow = light('glow', 0x7f8cff, 0.3, this);
+    this.glow.position.set(0, -42);
+    for (let i = 0; i < 5; i++) this.stars.push(sprite('star', this));
   }
 
   update(seconds: number): void {
     this.clock += seconds;
-    const v = Math.max(-0.35, Math.min(0.35, this.spring.update(seconds)));
-    this.scale.set(1.42 * (1 + v), 1.42 * (1 - v * 0.7));
-    const { clock, flow } = this;
-    const breath = 1 + 0.05 * Math.sin(clock * 3);
-    this.deep.rotation = clock * 2.1 * flow;
-    this.deep.scale.set(1.02 * breath);
-    // A second, smaller and faster copy gives the hole its depth.
-    this.near.rotation = clock * 4.4 * flow + 1;
-    this.near.scale.set(0.62 + 0.05 * Math.sin(clock * 4));
-    this.halo.alpha = 0.5 + 0.15 * Math.sin(clock * 3) + Math.abs(v) * 2;
-    this.sparks.forEach((spark, i) => {
-      const t = (clock * 0.75 + i / this.sparks.length) % 1;
-      const out = flow > 0 ? 1 - t : t;
-      const angle = (i * 2.4 + clock * 1.5 + (1 - out) * 5) * flow;
-      const radius = 4 + out * 42;
-      spark.position.set(Math.cos(angle) * radius, Math.sin(angle) * radius);
-      spark.scale.set((0.06 + out * 0.1) * 1.6, 0.06 + out * 0.1);
-      spark.alpha = Math.sin(t * Math.PI);
+    const v = Math.max(-0.3, Math.min(0.3, this.spring.update(seconds)));
+    this.scale.set(1 + v, 1 - v * 0.8);
+    this.glow.scale.set(0.42, 0.62);
+    this.glow.alpha = 0.28 + 0.06 * Math.sin(this.clock * 2.4) + Math.abs(v) * 2.2;
+    this.stars.forEach((star, i) => {
+      const t = (this.clock * 0.3 + i / this.stars.length) % 1;
+      // Far away is small and in the middle, close by is bigger and near the frame.
+      const near = this.flow > 0 ? 1 - t : t;
+      const angle = i * 2.5 + this.clock * 0.25 * this.flow;
+      star.position.set(Math.cos(angle) * near * 15, -40 + Math.sin(angle) * near * 23);
+      star.scale.set(0.05 + near * 0.09);
+      star.rotation = this.clock * 0.8 + i;
+      star.alpha = Math.sin(t * Math.PI);
     });
   }
 }
@@ -230,7 +243,7 @@ export class Track extends Container {
   private legs = [sprite('leg'), sprite('leg')];
   private plank = sliced('plank', 60, 20);
   private pad = sprite('boost');
-  private portals = [new Portal('portal_in', 'vortex_in', 0x9b6bff, 1), new Portal('portal_out', 'vortex_out', 0xffb02e, -1)];
+  private portals = [new Portal('portal_in', 1), new Portal('portal_out', -1)];
   private house = sprite('houseL');
   private ribbon = sprite('ribbon');
   private flag = sprite('flag');
@@ -242,7 +255,7 @@ export class Track extends Container {
     this.top.addChild(this.plank, ...this.portals, ...this.greens, this.red, this.bumper, this.pad);
     this.addChild(this.ground, ...this.legs, this.top);
     this.cover.addChild(this.house, this.ribbon, this.flag);
-    this.portals.forEach((p) => { p.y = -68; });
+    this.portals.forEach((p) => { p.y = 4; });
   }
 
   /** `widths` are the real hit windows at the ball's speed, so what you see is what is judged. */
