@@ -13,6 +13,7 @@ import { Fx } from '../view/fx';
 import { Hud } from '../view/hud';
 import { Lamp } from '../view/lamp';
 import { LevelMap } from '../view/levelmap';
+import { StartCard } from '../view/startcard';
 import { Arena, Ball, BALL_RADIUS, Track } from '../view/props';
 import { foreground, Room } from '../view/room';
 import type { Stage } from '../view/stage';
@@ -47,6 +48,7 @@ export class Game {
   private hud: Hud;
   private fx: Fx;
   private end = new EndCard();
+  private start = new StartCard();
   private progress = new Progress();
   private map: LevelMap;
 
@@ -69,7 +71,7 @@ export class Game {
     this.fx = new Fx(this.tweens);
 
     world.addChild(this.room, this.lamp.beam, this.track, this.arena, this.rival.shadow, this.ball.shadow, this.rival, this.ball, this.track.cover, this.lamp, this.room.toys, this.cat);
-    overlay.addChild(this.room.moonlight, this.lamp.lid, this.cat.eyes, this.fx, this.hud, this.end, this.map);
+    overlay.addChild(this.room.moonlight, this.lamp.lid, this.cat.eyes, this.fx, this.hud, this.start, this.end, this.map);
     this.hide();
 
     app.stage.eventMode = 'static';
@@ -98,6 +100,7 @@ export class Game {
       this.lamp.update(deltaMS, target, stage.darkness);
       this.cat.update(deltaMS, target, stage.darkness);
       this.fx.update(deltaMS);
+      this.start.update(deltaMS);
     });
     this.place();
   }
@@ -107,7 +110,7 @@ export class Game {
     if (mode === 'ad') return this.playAd();
     const level = startLevel ?? this.progress.next;
     this.enter(level);
-    if (startLevel === undefined) await this.intro();
+    if (startLevel === undefined) await this.intro(level ? `Level ${level + 1}` : 'Play');
     return this.playFrom(level);
   }
 
@@ -115,7 +118,7 @@ export class Game {
 
   private async playAd(): Promise<void> {
     this.hud.setProgress([], AD_ROUNDS.length);
-    await this.intro();
+    await this.intro('Play');
     for (;;) {
       const results: Result[] = [];
       for (const round of AD_ROUNDS) {
@@ -155,7 +158,8 @@ export class Game {
     this.tweens.clear();
     this.stopRace();
     this.onTap = undefined;
-    this.end.visible = false;
+    this.start.visible = this.end.visible = false;
+    this.start.alpha = 1;
     this.options.link.style.display = 'none';
     this.ball.scale.set(1);
     this.track.bumper.scale.set(1);
@@ -184,21 +188,16 @@ export class Game {
     this.hud.setMuted(this.sfx.muted);
   }
 
-  private async intro(): Promise<void> {
-    this.hud.say('Keep your eye on the ball');
-    await this.tweens.wait(500);
-    await this.blink(180);
-    let waiting = true;
-    void (async () => {
-      while (waiting) {
-        this.fx.pulse(this.stage.layout.w / 2, this.stage.layout.railY - 60, PALETTE.room, 90);
-        await this.tweens.wait(900);
-      }
-    })();
-    this.hud.say('Tap to start');
-    if (this.options.autoplay) await this.tweens.wait(900);
+  private async intro(caption: string): Promise<void> {
+    this.start.caption = caption;
+    this.start.visible = true;
+    if (this.options.autoplay) await this.tweens.wait(1600);
     else await this.nextTap();
-    waiting = false;
+    await this.tweens.run(160, (t) => { this.start.alpha = 1 - t; });
+    this.start.visible = false;
+    this.start.alpha = 1;
+    // The lamp winks once: this is what the game is about.
+    await this.blink(140);
   }
 
   private async playRound(round: RoundConfig, maxMisses: number): Promise<Result> {
@@ -502,6 +501,7 @@ export class Game {
     this.lamp.update(0, this.ball, this.stage.darkness);
     this.cat.update(0, this.ball, this.stage.darkness);
     this.hud.place(layout);
+    this.start.place(layout);
     this.end.place(layout);
     this.map.place(layout);
     this.redraw();

@@ -7,7 +7,7 @@ import type { Layout } from './stage';
 export class Button extends Container {
   private caption: Text;
 
-  constructor(text: string, solid: boolean, readonly boxWidth: number, readonly boxHeight = 108) {
+  constructor(text: string, solid: boolean, readonly boxWidth: number, readonly boxHeight = 108, fontSize = 36) {
     super();
     const shade = sprite('shadow', this);
     shade.tint = 0x1c0810;
@@ -18,7 +18,7 @@ export class Button extends Container {
     const box = sliced(solid ? 'btn_red' : 'btn_cream', 60, 60);
     box.width = boxWidth + 20;
     box.position.set(-boxWidth / 2 - 10, -70);
-    this.caption = new Text({ text, style: { fontFamily: FONT, fontSize: 36, fill: solid ? PALETTE.cream : 0x5a2418, padding: 6, dropShadow: { color: solid ? 0x6d0f14 : 0xffffff, alpha: 0.7, angle: Math.PI / 2, distance: 2.5, blur: 1 } } });
+    this.caption = new Text({ text, style: { fontFamily: FONT, fontSize, fill: solid ? PALETTE.cream : 0x5a2418, padding: 6, dropShadow: { color: solid ? 0x6d0f14 : 0xffffff, alpha: 0.7, angle: Math.PI / 2, distance: 2.5, blur: 1 } } });
     this.caption.anchor.set(0.5);
     this.caption.y = -3;
     this.addChild(box, this.caption);
